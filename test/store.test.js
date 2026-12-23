@@ -7,7 +7,7 @@ test('totales por mes y año', () => {
   s.saveTx({ date: '2026-12-01', amount: 100, desc: 'a', cat: 'salidas' });
   s.saveTx({ date: '2026-11-01', amount: 50, desc: 'b', cat: 'salidas' });
   s.saveTx({ date: '2026-12-02', amount: 500, desc: 'c', cat: 'ingreso' });
-  assert.deepEqual(s.totals('2026-12'), { income: 500, expense: 100, byCat: { salidas: 100 }, balance: 400 });
+  assert.deepEqual(s.totals('2026-12'), { income: 500, expense: 100, byCat: { salidas: 100 }, incomeByCat: { ingreso: 500 }, balance: 400 });
   assert.equal(s.totals('2026').expense, 150);
 });
 
@@ -32,6 +32,15 @@ test('unir dos dispositivos conserva todo y gana lo más reciente', () => {
   a.absorb(b.data);
   assert.deepEqual(a.list().map((t) => t.desc), ['solo en a']);
   assert.equal(a.absorb(b.data), false);
+});
+
+test('nóminas importadas pasan a Salario; borrar un tipo de ingreso no lo vuelve gasto', () => {
+  const base = new Store().data;
+  base.tx.a = { date: '2026-01-01', amount: 9, desc: 'Nómina y bono', cat: 'ingreso', u: 1 };
+  const s = new Store({ data: base });
+  assert.equal(s.data.tx.a.cat, 'salario');
+  s.remove('cats', 'salario');
+  assert.deepEqual(s.totals('2026').incomeByCat, { ingreso: 9 });
 });
 
 test('rechaza respaldos ajenos', () => {

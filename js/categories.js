@@ -14,7 +14,10 @@ export const DEFAULT_CATEGORIES = [
   { id: 'ahorro', name: 'Ahorro', icon: 'piggy-bank', strong: 'ahorro ahorros inversion inversiones', words: 'cdt btc bitcoin voo fiducuenta comision' },
   { id: 'trabajo', name: 'Trabajo', icon: 'briefcase', words: 'oficina trabajo empresa' },
   { id: 'otros', name: 'Otros', icon: 'shapes', words: '' },
-  { id: 'ingreso', name: 'Ingresos', icon: 'wallet', income: true, strong: 'sueldo salario nomina quincena honorarios', words: 'ingreso ingresos reembolso prima cesantias asesoria asesorias rendimientos' },
+  // Ingresos: sus "words" solo cuentan cuando el texto ya se sabe que es un ingreso.
+  { id: 'salario', name: 'Salario', icon: 'briefcase', income: true, strong: 'sueldo salario nomina quincena', words: 'prima cesantias bono bonos empresa trabajo' },
+  { id: 'reembolso', name: 'Reembolsos', icon: 'refresh-cw', income: true, strong: 'reembolso reembolsos', words: 'mama papa mami papi papas devolucion' },
+  { id: 'ingreso', name: 'Otros ingresos', icon: 'wallet', income: true, strong: 'ingreso ingresos honorarios', words: 'asesoria asesorias rendimientos intereses venta' },
 ];
 
 export const FALLBACK = 'otros';

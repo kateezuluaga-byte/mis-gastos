@@ -11,7 +11,7 @@ export const iso = (d) =>
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const STOP = new Set('de del la el los las un una unos unas en con para por y a al mi mis me que lo le se su gaste pague compre fue hoy ayer pago'.split(' '));
-const INCOME_PHRASE = /\b(me (pagaron|consignaron|transfirieron|devolvieron|depositaron|entraron|llegaron)|recibi|gane|vendi)\b/;
+const INCOME_PHRASE = /\b(me (pag|consign|transfiri|deposit|entr|lleg|gir)(o|aron|eron)|me (devolvio|devolvieron|dio|dieron|puso|pusieron)|recibi|gane|vendi)\b/;
 
 // Quita tildes sin cambiar la longitud, para usar los mismos índices en ambos textos.
 const flat = (s) => [...s].map((c) => c.normalize('NFD')[0].toLowerCase()).join('');
@@ -52,7 +52,7 @@ function extractDate(text, now) {
     const date = fn(m);
     if (date) return { date: iso(date), rest: text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length) };
   }
-  return { date: iso(now), rest: text };
+  return { date: null, rest: text };
 }
 
 const UNIT = { mil: 1e3, k: 1e3, luca: 1e3, lucas: 1e3, luka: 1e3, lukas: 1e3, m: 1e6, millon: 1e6, millones: 1e6, palo: 1e6, palos: 1e6 };
@@ -85,23 +85,27 @@ function extractAmount(text) {
 export const tokens = (desc) =>
   norm(desc).split(/[^a-z0-9ñ]+/).filter((w) => w.length > 1 && !STOP.has(w));
 
-/** learned: { palabraOFrase: idCategoria } — lo que la persona ha corregido manda. */
-export function classify(desc, categories, learned = {}) {
-  const exists = (id) => categories.some((c) => c.id === id);
+/**
+ * learned: { palabraOFrase: idCategoria } — lo que la persona ha corregido manda.
+ * income: true si ya se sabe que es un ingreso.
+ */
+export function classify(desc, all, learned = {}, income = false) {
   const phrase = norm(desc);
+  const isIncome = income || INCOME_PHRASE.test(phrase);
+  const categories = isIncome ? all.filter((c) => c.income) : all;
+  const exists = (id) => categories.some((c) => c.id === id);
   if (Object.hasOwn(learned, phrase) && exists(learned[phrase])) return learned[phrase];
-  if (INCOME_PHRASE.test(phrase) && exists(INCOME)) return INCOME;
   const words = tokens(desc);
   const byField = (field) => {
     for (const w of words) {
-      const hit = categories.find((c) => (c[field] || '').split(' ').includes(w));
+      const hit = categories.find((c) => (field === 'strong' || !c.income || isIncome) && (c[field] || '').split(' ').includes(w));
       if (hit) return hit.id;
     }
     return null;
   };
   const byName = () => categories.find((c) => words.includes(norm(c.name)))?.id;
   const byLearned = () => learned[words.find((w) => Object.hasOwn(learned, w) && exists(learned[w]))];
-  return byName() || byField('strong') || byLearned() || byField('words') || FALLBACK;
+  return byName() || byField('strong') || byLearned() || byField('words') || (isIncome ? INCOME : FALLBACK);
 }
 
 /** Qué recordar cuando se corrige una categoría: la frase y sus palabras no conocidas. */
@@ -134,13 +138,14 @@ function split(text) {
   return out;
 }
 
-export function parseEntry(text, { categories, learned = {}, now = new Date() }) {
+/** date: fecha para lo que no traiga una escrita. */
+export function parseEntry(text, { categories, learned = {}, now = new Date(), date: chosen = iso(now), income = false }) {
   return split(text).flatMap((piece) => {
     const { date, rest } = extractDate(piece, now);
     const found = extractAmount(rest);
     if (!found) return [];
-    const cat = classify(found.rest, categories, learned);
+    const cat = classify(found.rest, categories, learned, income);
     const category = categories.find((c) => c.id === cat);
-    return [{ date, amount: found.amount, desc: clean(found.rest) || category?.name || 'Gasto', cat }];
+    return [{ date: date || chosen, amount: found.amount, desc: clean(found.rest) || category?.name || 'Gasto', cat }];
   });
 }

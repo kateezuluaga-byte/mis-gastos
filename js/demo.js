@@ -19,7 +19,7 @@ export function demoData() {
   for (let back = 0; back < 20; back++) {
     const y = now.getFullYear();
     const m = now.getMonth() - back;
-    add(new Date(y, m, 1), 4200000, 'Nómina', 'ingreso');
+    add(new Date(y, m, 1), 4200000, 'Nómina', 'salario');
     for (const [desc, amount, cat, times] of SAMPLE) {
       for (let i = 0; i < times; i++) add(new Date(y, m, 1 + Math.floor(rnd() * 27)), Math.round((amount * (0.75 + rnd() * 0.5)) / 100) * 100, desc, cat);
     }

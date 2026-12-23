@@ -27,8 +27,9 @@ const dayName = (d) => {
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const digits = (s) => +String(s).replace(/\D/g, '') || 0;
 
-const ui = { view: 'inicio', month: today().slice(0, 7), year: today().slice(0, 4), q: '', cat: '', bar: null, histBar: null, limit: 60 };
-let draft = { text: '', picks: {} };
+const ui = { view: 'inicio', month: today().slice(0, 7), year: today().slice(0, 4), q: '', cat: '', kind: '', bar: null, histBar: null, limit: 60 };
+const newDraft = () => ({ text: '', picks: {}, income: false, date: '' });
+let draft = newDraft();
 
 // ---------- piezas ----------
 const colorOf = (id) => {
@@ -69,14 +70,16 @@ const barDetail = (g) => `<div class="bar-detail"><b>${g.label}</b><span>Ingreso
 
 // ---------- pantallas ----------
 function quickBox() {
-  return `<section class="card quick"><label for="quick"><b>¿Qué gastaste?</b></label>
-    <div class="quick-line"><textarea id="quick" rows="1" placeholder="almuerzo 25.000" autocomplete="off" enterkeyhint="done">${esc(draft.text)}</textarea>
+  return `<section class="card quick"><div class="between"><label for="quick"><b>${draft.income ? '¿Qué te ingresó?' : '¿Qué gastaste?'}</b></label>
+    <div class="switch"><button class="${draft.income ? '' : 'on'}" data-act="kind" data-id="" aria-pressed="${!draft.income}">Gasto</button><button class="${draft.income ? 'on' : ''}" data-act="kind" data-id="1" aria-pressed="${draft.income}">Ingreso</button></div></div>
+    <div class="quick-line"><textarea id="quick" rows="1" placeholder="${draft.income ? 'salario 4.500.000' : 'almuerzo 25.000'}" autocomplete="off" enterkeyhint="done">${esc(draft.text)}</textarea>
     <button class="send" data-act="save-quick" aria-label="Guardar">${icon('plus')}</button></div>
+    <label class="when">${icon('calendar')}<span>Fecha</span><input type="date" id="quick-date" value="${draft.date || today()}" max="${today()}"></label>
     <div id="preview"></div></section>`;
 }
 
 function previewHtml() {
-  if (!draft.text.trim()) return '<small class="hint">Puedes escribir varios y la fecha: «almuerzo 25.000, uber 12 mil ayer»</small>';
+  if (!draft.text.trim()) return draft.income ? '<small class="hint">Ejemplos: «salario 4.500.000», «mamá mercado 80.000»</small>' : '<small class="hint">Puedes escribir varios y la fecha: «almuerzo 25.000, uber 12 mil ayer»</small>';
   const items = parsed();
   if (!items.length) return '<small class="hint">Falta el valor. Ejemplo: «almuerzo 25.000»</small>';
   return items.map((t, i) => {
@@ -86,10 +89,11 @@ function previewHtml() {
       <select data-pick="${i}" aria-label="Categoría de ${esc(t.desc)}">${options(t.cat)}</select></span></div>`;
   }).join('');
 }
-const options = (sel) => store.categories.map((c) => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+const options = (sel) => [['Gastos', false], ['Ingresos', true]].map(([label, income]) => `<optgroup label="${label}">${store.categories.filter((c) => !!c.income === income)
+  .map((c) => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
 
 function parsed() {
-  return parseEntry(draft.text, { categories: store.categories, learned: store.learned })
+  return parseEntry(draft.text, { categories: store.categories, learned: store.learned, income: draft.income, date: draft.date || today() })
     .map((t) => ({ ...t, cat: draft.picks[norm(t.desc)] || t.cat, guess: t.cat }));
 }
 
@@ -110,8 +114,8 @@ function inicio() {
       <strong class="big">${money(budget ? Math.abs(left) : t.expense)}</strong>
       ${budget ? `${meter(t.expense, budget)}<div class="between small"><span>Gastado ${money(t.expense)}</span><span>${pct(t.expense, budget)}% de ${money(budget)}</span></div>`
     : '<button class="link" data-act="go" data-view="presupuesto">Crear mi presupuesto</button>'}</section>
-    <div class="tiles"><div class="card tile out"><span class="chip">${icon('arrow-up-right')}</span><span>Gastos<b>${money(t.expense)}</b></span></div>
-      <div class="card tile inc"><span class="chip">${icon('arrow-down-left')}</span><span>Ingresos<b>${money(t.income)}</b></span></div></div>
+    <div class="tiles"><button class="card tile out" data-act="kind-list" data-id="out"><span class="chip">${icon('arrow-up-right')}</span><span>Gastos<b>${money(t.expense)}</b></span></button>
+      <button class="card tile inc" data-act="kind-list" data-id="in"><span class="chip">${icon('arrow-down-left')}</span><span>Ingresos<b>${money(t.income)}</b></span></button></div>
     </div>
     <section class="card"><div class="between"><h2>En qué se va</h2><button class="link" data-act="go" data-view="gastos">Ver todo</button></div>
       ${ps.length ? donut(ps, `<small>Gastos</small><b>${compact(t.expense)}</b>`, 'Gastos por categoría') : empty('Aún no hay gastos este mes.')}
@@ -126,21 +130,23 @@ function txList() {
   const q = norm(ui.q);
   // Con búsqueda se mira todo el historial; sin ella, solo el mes.
   const all = store.list(q ? '' : ui.month).filter((t) =>
-    (!ui.cat || store.category(t.cat).id === ui.cat) && (!q || norm(`${t.desc} ${store.category(t.cat).name}`).includes(q)));
-  const spent = all.filter((t) => !store.isIncome(t)).reduce((s, t) => s + t.amount, 0);
+    (!ui.kind || store.isIncome(t) === (ui.kind === 'in')) && (!ui.cat || store.category(t.cat).id === ui.cat) && (!q || norm(`${t.desc} ${store.category(t.cat).name}`).includes(q)));
+  const sum = (income) => all.filter((t) => store.isIncome(t) === income).reduce((s, t) => s + t.amount, 0);
+  const totals = [ui.kind !== 'in' && `${money(sum(false))} en gastos`, ui.kind !== 'out' && sum(true) > 0 && `${money(sum(true))} en ingresos`].filter(Boolean).join('<br>');
   let day = '';
   const rows = all.slice(0, ui.limit).map((t) => {
     const head = t.date !== day ? `<h3>${dayName(t.date)}${q ? ` de ${t.date.slice(0, 4)}` : ''}</h3>` : '';
     day = t.date;
     return head + txRow(t, false);
   }).join('');
-  return `<div class="between small sum"><span>${all.length} movimientos${q ? ' en todo el historial' : ''}</span><b>${money(spent)} en gastos</b></div>
+  return `<div class="between small sum"><span>${all.length} movimientos${q ? ' en todo el historial' : ''}</span><b>${totals || money(0)}</b></div>
     ${rows || empty('No hay movimientos aquí.')}${all.length > ui.limit ? '<button class="btn soft" data-act="more">Ver más</button>' : ''}`;
 }
 
 function gastos() {
-  const used = store.categories;
-  return `${monthPicker()}<label class="search">${icon('search')}<input id="q" type="search" placeholder="Buscar en todo el historial" value="${esc(ui.q)}"></label>
+  const used = store.categories.filter((c) => !ui.kind || !!c.income === (ui.kind === 'in'));
+  const kinds = [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos']];
+  return `${monthPicker()}<div class="segment">${kinds.map(([k, l]) => `<button class="${ui.kind === k ? 'on' : ''}" data-act="kind-list" data-id="${k}">${l}</button>`).join('')}</div><label class="search">${icon('search')}<input id="q" type="search" placeholder="Buscar en todo el historial" value="${esc(ui.q)}"></label>
     <div class="chips"><button class="chip-btn${ui.cat ? '' : ' on'}" data-act="filter" data-id="">Todas</button>
     ${used.map((c) => `<button class="chip-btn${ui.cat === c.id ? ' on' : ''}" data-act="filter" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
     <section class="card list" id="tx">${txList()}</section>`;
@@ -175,6 +181,7 @@ function historial() {
   const withData = months.filter((g) => g.expense).length;
   const cats = store.categories.filter((c) => !c.income && (t.byCat[c.id] || p.byCat[c.id]))
     .sort((a, b) => (t.byCat[b.id] || 0) - (t.byCat[a.id] || 0));
+  const incomes = store.categories.filter((c) => c.income && (t.incomeByCat[c.id] || p.incomeByCat[c.id]));
   const ps = parts(t.byCat);
   return `<div class="segment">${store.years().map((x) => `<button class="${x === y ? 'on' : ''}" data-act="year" data-id="${x}">${x}</button>`).join('')}</div>
     <div class="grid"><div class="col"><section class="card hero"><span>Gastado en ${y}</span><strong class="big">${money(t.expense)}</strong>
@@ -184,11 +191,14 @@ function historial() {
     <section class="card"><h2>Por categoría</h2>${ps.length ? donut(ps, `<small>${y}</small><b>${compact(t.expense)}</b>`, `Gastos por categoría en ${y}`) : empty('Sin gastos este año.')}
       <table><thead><tr><th>Categoría</th><th>${prev}</th><th>${y}</th></tr></thead><tbody>
       ${cats.map((c) => `<tr><td><i class="dot" style="background:${colorOf(c.id)}"></i>${esc(c.name)}</td><td>${money(p.byCat[c.id] || 0)}</td><td><b>${money(t.byCat[c.id] || 0)}</b></td></tr>`).join('')}
-      </tbody></table></section></div>`;
+      </tbody></table></section>
+    ${incomes.length ? `<section class="card"><h2>Ingresos</h2><table><thead><tr><th>Tipo</th><th>${prev}</th><th>${y}</th></tr></thead><tbody>
+      ${incomes.map((c) => `<tr><td>${esc(c.name)}</td><td>${money(p.incomeByCat[c.id] || 0)}</td><td><b>${money(t.incomeByCat[c.id] || 0)}</b></td></tr>`).join('')}
+      </tbody></table></section>` : ''}</div>`;
 }
 
 const VIEWS = { inicio, gastos, presupuesto, historial };
-const NAV = [['inicio', 'house', 'Inicio'], ['gastos', 'receipt-text', 'Gastos'], ['presupuesto', 'target', 'Presupuesto'], ['historial', 'history', 'Historial']];
+const NAV = [['inicio', 'house', 'Inicio'], ['gastos', 'receipt-text', 'Movimientos'], ['presupuesto', 'target', 'Presupuesto'], ['historial', 'history', 'Historial']];
 
 function render() {
   const nav = NAV.map(([v, i, l]) => `<button class="${ui.view === v ? 'on' : ''}" data-act="go" data-view="${v}"${ui.view === v ? ' aria-current="page"' : ''}>${icon(i)}<span>${l}</span></button>`);
@@ -259,6 +269,7 @@ function editCat(id) {
   openSheet(id ? 'Editar categoría' : 'Nueva categoría', `<form data-form="cat" data-id="${esc(id)}">
     <label>Nombre<input name="name" value="${esc(c.name)}" maxlength="30" required></label>
     <label>Palabras que la identifican<textarea name="words" rows="3" placeholder="mamá papá sobrino">${esc(c.words || '')}</textarea></label>
+    ${id ? '' : '<label class="check"><input type="checkbox" name="income">Es un ingreso, no un gasto</label>'}
     <fieldset><legend>Ícono</legend><div class="icons">${CATEGORY_ICONS.map((n) => `<label><input type="radio" name="icon" value="${n}"${n === c.icon ? ' checked' : ''}>${icon(n)}</label>`).join('')}</div></fieldset>
     <div class="actions">${id && !fixed ? `<button type="button" class="btn danger" data-act="delete-cat" data-id="${esc(id)}">Borrar</button>` : ''}<button class="btn">Guardar</button></div></form>`);
 }
@@ -313,7 +324,7 @@ function saveQuick() {
     if (t.cat !== t.guess) learn(t.desc, t.cat);
     return store.saveTx(t);
   });
-  draft = { text: '', picks: {} };
+  draft = newDraft();
   ui.month = items[0].date.slice(0, 7);
   render();
   toast(items.length === 1 ? `Guardado en ${store.category(items[0].cat).name}` : `${items.length} movimientos guardados`,
@@ -324,15 +335,17 @@ const learn = (desc, cat) => lessons(desc, store.categories).forEach((k) => stor
 const go = (view) => { ui.view = view; ui.limit = 60; render(); scrollTo(0, 0); };
 
 const actions = {
-  go: (d) => { if (d.view === 'gastos') { ui.cat = ''; ui.q = ''; } go(d.view); },
+  go: (d) => { if (d.view === 'gastos') { ui.cat = ''; ui.q = ''; ui.kind = ''; } go(d.view); },
   add: () => { if (ui.view !== 'inicio') go('inicio'); scrollTo(0, 0); $('#quick').focus(); },
   'save-quick': saveQuick,
+  kind: (d) => { draft.income = !!d.id; draft.picks = {}; render(); $('#quick').focus(); },
+  'kind-list': (d) => { ui.kind = d.id; ui.cat = ''; if (ui.view !== 'gastos') ui.q = ''; go('gastos'); },
   month: (d) => { ui.month = shiftMonth(ui.month, +d.n); ui.limit = 60; render(); },
   year: (d) => { ui.year = d.id; ui.histBar = null; render(); },
   bar: (d) => { if (ui.view === 'historial') ui.histBar = d.id; else ui.bar = d.id; render(); },
-  'open-month': (d) => { ui.month = d.id; ui.cat = ''; ui.q = ''; go('gastos'); },
+  'open-month': (d) => { ui.month = d.id; ui.cat = ''; ui.kind = ''; ui.q = ''; go('gastos'); },
   arc: (d) => { if (ui.view === 'inicio' && d.id) actions.cat(d); },
-  cat: (d) => { ui.cat = d.id; ui.q = ''; go('gastos'); },
+  cat: (d) => { ui.cat = d.id; ui.kind = ''; ui.q = ''; go('gastos'); },
   filter: (d, el) => {
     ui.cat = d.id; ui.limit = 60; $('#tx').innerHTML = txList();
     el.parentElement.querySelectorAll('.chip-btn').forEach((b) => b.classList.toggle('on', b === el));
@@ -355,7 +368,7 @@ const actions = {
     const old = store.data.cats[d.id];
     sheet.close();
     store.remove('cats', d.id);
-    toast('Categoría borrada. Sus gastos pasan a Otros.', () => store.put('cats', d.id, old));
+    toast(`Categoría borrada. Sus movimientos pasan a ${old.income ? 'Otros ingresos' : 'Otros'}.`, () => store.put('cats', d.id, old));
   },
   export: () => {
     const a = document.createElement('a');
@@ -379,7 +392,7 @@ const forms = {
   budget: (f, id) => { sheet.close(); store.setBudget(ui.month, id, digits(f.v)); },
   cat: (f, id) => {
     const words = norm(f.words).split(/[^a-z0-9ñ]+/).filter(Boolean).join(' ');
-    const old = id ? store.data.cats[id] : { order: Math.max(...store.categories.map((c) => c.order)) + 1 };
+    const old = id ? store.data.cats[id] : { order: Math.max(...store.categories.map((c) => c.order)) + 1, ...(f.income && { income: true }) };
     sheet.close();
     store.put('cats', id || crypto.randomUUID(), { ...old, name: f.name.trim(), icon: f.icon || 'tag', words });
   },
@@ -416,6 +429,9 @@ document.addEventListener('input', (e) => {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
     $('#preview').innerHTML = previewHtml();
+  } else if (el.id === 'quick-date') {
+    draft.date = el.value;
+    $('#preview').innerHTML = previewHtml();
   } else if (el.id === 'q') {
     ui.q = el.value; ui.limit = 60;
     $('#tx').innerHTML = txList();
@@ -439,7 +455,11 @@ document.addEventListener('pointerover', (e) => {
   const bar = e.pointerType === 'mouse' && e.target.closest('.bar');
   if (bar) bar.closest('section').querySelector('.bar-detail').outerHTML = barDetail(monthGroup(bar.dataset.id));
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) runSync(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return;
+  // Si la app quedó abierta de un día para otro, la fecha debe volver a ser la de hoy.
+  if (!draft.text && !draft.date && !sheet.open && ui.view === 'inicio') render();
+  runSync();
+});
 addEventListener('online', () => runSync());
 
 render();

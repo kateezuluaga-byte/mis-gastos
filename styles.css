@@ -39,6 +39,11 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 .quick-line { display: flex; align-items: flex-end; margin: 10px 0; background: #fffffff0; border-radius: 26px; padding: 4px; box-shadow: 0 6px 18px #3a7f9a26; }
 .quick-line textarea { flex: 1; min-width: 0; border: 0; background: none; resize: none; padding: 11px 14px; font-size: 16px; outline: 0; max-height: 140px; }
 .quick-line:focus-within { outline: 2px solid var(--violet); }
+.switch { display: flex; background: #ffffffa6; border-radius: 99px; padding: 3px; }
+.switch button { min-height: 38px; padding: 0 14px; border-radius: 99px; font-size: 13px; font-weight: 700; }
+.switch .on { background: var(--violet); color: #fff; }
+.quick .when { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin-bottom: 10px; }
+.when input { margin-left: auto; border: 0; background: #ffffffd9; border-radius: 14px; padding: 9px 12px; font-size: 16px; font-weight: 600; min-height: 44px; }
 .send, .fab { background: linear-gradient(145deg, #8b6cf5, #5b3bd6); color: #fff; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 6px 16px #6a4be066, inset 0 1px 1px #ffffff80; flex: none; }
 .send { width: 44px; height: 44px; }
 .hint { color: #4d4768; font-size: 13px; margin: 0; }
@@ -131,6 +136,8 @@ dialog label input:not([type=radio]), dialog label textarea, dialog form select 
 dialog section { padding: 4px 0 12px; }
 dialog section .hint { margin-bottom: 10px; }
 .actions { display: flex; gap: 10px; }
+dialog form > .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+dialog .check input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--violet); }
 .btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(145deg, #7f5ff0, #5b3bd6); color: #fff; border-radius: 99px; padding: 13px 18px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 16px #6a4be033; }
 .btn.soft { background: #e9e2fd; color: #4a2fb5; box-shadow: none; }
 .btn.danger { background: #fbe0dd; color: #a32121; box-shadow: none; }

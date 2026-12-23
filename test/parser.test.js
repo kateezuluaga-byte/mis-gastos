@@ -19,7 +19,7 @@ test('valores en formatos colombianos', () => {
 test('clasifica', () => {
   for (const [t, c] of [
     ['almuerzo 25.000', 'salidas'], ['Café con Ana 9.000', 'salidas'], ['D1 45.300', 'apartamento'], ['gasolina 80.000', 'transporte'],
-    ['uber cejas 9.000', 'transporte'], ['uñas 40.000', 'personales'], ['me pagaron 3.500.000', 'ingreso'], ['pagué la luz 90.000', 'apartamento'], ['xyz 10.000', 'otros'],
+    ['uber cejas 9.000', 'transporte'], ['uñas 40.000', 'personales'], ['me pagaron 3.500.000', 'ingreso'], ['me pagaron la nómina 3.500.000', 'salario'], ['mi mamá me devolvió 80.000', 'reembolso'], ['Omnilife mamá 80.000', 'otros'], ['uber mamá 8.000', 'transporte'], ['pagué la luz 90.000', 'apartamento'], ['xyz 10.000', 'otros'],
   ]) assert.equal(one(t).cat, c, t);
 });
 
@@ -30,6 +30,13 @@ test('fechas', () => {
     ['cine 30.000 5 de marzo de 2025', '2025-03-05'], ['cine 30.000 12/03/2025', '2025-03-12'], ['taxi 9.000 el lunes', '2026-12-21'],
     ['taxi 9.000 el martes', '2026-12-15'], ['regalo 50.000 el 30 de diciembre', '2025-12-30'],
   ]) assert.equal(one(t).date, d, t);
+});
+
+test('modo ingreso y fecha elegida', () => {
+  const inc = (t) => parseEntry(t, { categories, now, income: true, date: '2026-11-30' })[0];
+  assert.deepEqual([inc('salario 4.500.000').cat, inc('mamá mercado 80.000').cat, inc('Luis 50.000').cat], ['salario', 'reembolso', 'ingreso']);
+  assert.equal(inc('salario 4.500.000').date, '2026-11-30');
+  assert.equal(inc('salario 4.500.000 ayer').date, '2026-12-21');
 });
 
 test('varios gastos en una frase', () => {
