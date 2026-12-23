@@ -1,0 +1,447 @@
+import { Store } from './store.js';
+import { parseEntry, lessons, iso, norm } from './parser.js';
+import { FALLBACK, INCOME } from './categories.js';
+import { icon, CATEGORY_ICONS } from './icons.js';
+import { donut, bars, money, compact, COLORS, REST } from './charts.js';
+import { demoData } from './demo.js';
+import * as sync from './sync.js';
+
+const DEMO = new URLSearchParams(location.search).has('demo');
+const store = DEMO ? new Store({ data: demoData() }) : new Store({ storage: localStorage });
+const $ = (s, root = document) => root.querySelector(s);
+const app = $('#app');
+const sheet = $('#sheet');
+
+const today = () => iso(new Date());
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const monthName = (m) => `${cap(MONTHS[+m.slice(5) - 1])} ${m.slice(0, 4)}`;
+const shiftMonth = (m, n) => iso(new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).slice(0, 7);
+const dayName = (d) => {
+  if (d === today()) return 'Hoy';
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (d === iso(y)) return 'Ayer';
+  return `${+d.slice(8)} de ${MONTHS[+d.slice(5, 7) - 1]}`;
+};
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const digits = (s) => +String(s).replace(/\D/g, '') || 0;
+
+const ui = { view: 'inicio', month: today().slice(0, 7), year: today().slice(0, 4), q: '', cat: '', bar: null, histBar: null, limit: 60 };
+let draft = { text: '', picks: {} };
+
+// ---------- piezas ----------
+const colorOf = (id) => {
+  const i = store.categories.findIndex((c) => c.id === id);
+  return i >= 0 && i < COLORS.length ? COLORS[i] : REST;
+};
+const badge = (cat) => `<span class="badge" style="--c:${cat.income ? '#00a894' : colorOf(cat.id)}">${icon(cat.icon)}</span>`;
+
+const txRow = (t, withDay = true) => {
+  const c = store.category(t.cat);
+  return `<button class="row" data-act="edit" data-id="${esc(t.id)}">${badge(c)}
+    <span class="grow"><b>${esc(t.desc)}</b><small>${esc(c.name)}${withDay ? ` · ${dayName(t.date)}` : ''}</small></span>
+    <span class="amount${c.income ? ' in' : ''}">${c.income ? '+' : ''}${money(t.amount)}</span></button>`;
+};
+const empty = (text) => `<p class="empty">${text}</p>`;
+const monthPicker = () => `<div class="picker"><button class="round" data-act="month" data-n="-1" aria-label="Mes anterior">${icon('chevron-left')}</button>
+  <b>${monthName(ui.month)}</b><button class="round" data-act="month" data-n="1" aria-label="Mes siguiente">${icon('chevron-right')}</button></div>`;
+const meter = (value, max) => {
+  const state = value > max ? 'over' : value > max * 0.85 ? 'near' : '';
+  return `<div class="meter ${state}"><i style="width:${Math.min(100, max ? (value / max) * 100 : 100)}%"></i></div>`;
+};
+
+function parts(byCat) {
+  const slots = store.categories.slice(0, COLORS.length);
+  const main = slots.filter((c) => byCat[c.id]).map((c) => ({ id: c.id, name: esc(c.name), value: byCat[c.id], color: colorOf(c.id) }));
+  const shown = new Set(main.map((p) => p.id));
+  const rest = Object.entries(byCat).filter(([id]) => !shown.has(id)).reduce((s, [, v]) => s + v, 0);
+  if (rest) main.push({ id: '', name: 'Resto', value: rest, color: REST });
+  return main;
+}
+
+const monthGroup = (key) => {
+  const t = store.totals(key);
+  return { key, label: monthName(key), short: MONTHS[+key.slice(5) - 1].slice(0, 3), income: t.income, expense: t.expense };
+};
+const legend = `<div class="legend"><span><i style="background:#00a894"></i>Ingresos</span><span><i style="background:#7457e8"></i>Gastos</span></div>`;
+const barDetail = (g) => `<div class="bar-detail"><b>${g.label}</b><span>Ingresos <b>${money(g.income)}</b></span><span>Gastos <b>${money(g.expense)}</b></span></div>`;
+
+// ---------- pantallas ----------
+function quickBox() {
+  return `<section class="card quick"><label for="quick"><b>¿Qué gastaste?</b></label>
+    <div class="quick-line"><textarea id="quick" rows="1" placeholder="almuerzo 25.000" autocomplete="off" enterkeyhint="done">${esc(draft.text)}</textarea>
+    <button class="send" data-act="save-quick" aria-label="Guardar">${icon('plus')}</button></div>
+    <div id="preview"></div></section>`;
+}
+
+function previewHtml() {
+  if (!draft.text.trim()) return '<small class="hint">Puedes escribir varios y la fecha: «almuerzo 25.000, uber 12 mil ayer»</small>';
+  const items = parsed();
+  if (!items.length) return '<small class="hint">Falta el valor. Ejemplo: «almuerzo 25.000»</small>';
+  return items.map((t, i) => {
+    const c = store.category(t.cat);
+    return `<div class="pre">${badge(c)}<span class="grow"><b>${esc(t.desc)}</b><small>${dayName(t.date)}</small></span>
+      <span class="pre-end"><b>${c.income ? '+' : ''}${money(t.amount)}</b>
+      <select data-pick="${i}" aria-label="Categoría de ${esc(t.desc)}">${options(t.cat)}</select></span></div>`;
+  }).join('');
+}
+const options = (sel) => store.categories.map((c) => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+
+function parsed() {
+  return parseEntry(draft.text, { categories: store.categories, learned: store.learned })
+    .map((t) => ({ ...t, cat: draft.picks[norm(t.desc)] || t.cat, guess: t.cat }));
+}
+
+function inicio() {
+  const m = ui.month;
+  const t = store.totals(m);
+  const budget = Object.values(store.budget(m)).reduce((a, b) => a + b, 0);
+  const left = budget - t.expense;
+  const months = Array.from({ length: 6 }, (_, i) => monthGroup(shiftMonth(m, i - 5)));
+  const sel = months.find((g) => g.key === ui.bar) || months.at(-1);
+  const ps = parts(t.byCat);
+  const recent = store.list(m).slice(0, 5);
+  const top = Object.entries(t.byCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  return `<div class="grid">
+    <div class="col">${quickBox()}
+    <section class="card hero"><div class="between"><span>${budget ? (left >= 0 ? 'Te queda del presupuesto' : 'Te pasaste del presupuesto') : 'Gastado este mes'}</span>
+      <span class="pill">${monthName(m)}</span></div>
+      <strong class="big">${money(budget ? Math.abs(left) : t.expense)}</strong>
+      ${budget ? `${meter(t.expense, budget)}<div class="between small"><span>Gastado ${money(t.expense)}</span><span>${pct(t.expense, budget)}% de ${money(budget)}</span></div>`
+    : '<button class="link" data-act="go" data-view="presupuesto">Crear mi presupuesto</button>'}</section>
+    <div class="tiles"><div class="card tile out"><span class="chip">${icon('arrow-up-right')}</span><span>Gastos<b>${money(t.expense)}</b></span></div>
+      <div class="card tile inc"><span class="chip">${icon('arrow-down-left')}</span><span>Ingresos<b>${money(t.income)}</b></span></div></div>
+    </div>
+    <section class="card"><div class="between"><h2>En qué se va</h2><button class="link" data-act="go" data-view="gastos">Ver todo</button></div>
+      ${ps.length ? donut(ps, `<small>Gastos</small><b>${compact(t.expense)}</b>`, 'Gastos por categoría') : empty('Aún no hay gastos este mes.')}
+      <div class="list">${top.map(([id, v]) => { const c = store.category(id); return `<button class="row slim" data-act="cat" data-id="${esc(id)}"><i class="dot" style="background:${colorOf(id)}"></i><span class="grow">${esc(c.name)}</span><small>${pct(v, t.expense)}%</small><b>${money(v)}</b></button>`; }).join('')}</div></section>
+    <section class="card"><div class="between"><h2>Últimos 6 meses</h2>${legend}</div>${bars(months, sel.key)}${barDetail(sel)}</section>
+    <section class="card"><div class="between"><h2>Recientes</h2><button class="link" data-act="go" data-view="gastos">Ver todo</button></div>
+      <div class="list">${recent.map((x) => txRow(x)).join('') || empty('Escribe tu primer gasto arriba.')}</div></section>
+  </div>`;
+}
+
+function txList() {
+  const q = norm(ui.q);
+  // Con búsqueda se mira todo el historial; sin ella, solo el mes.
+  const all = store.list(q ? '' : ui.month).filter((t) =>
+    (!ui.cat || store.category(t.cat).id === ui.cat) && (!q || norm(`${t.desc} ${store.category(t.cat).name}`).includes(q)));
+  const spent = all.filter((t) => !store.isIncome(t)).reduce((s, t) => s + t.amount, 0);
+  let day = '';
+  const rows = all.slice(0, ui.limit).map((t) => {
+    const head = t.date !== day ? `<h3>${dayName(t.date)}${q ? ` de ${t.date.slice(0, 4)}` : ''}</h3>` : '';
+    day = t.date;
+    return head + txRow(t, false);
+  }).join('');
+  return `<div class="between small sum"><span>${all.length} movimientos${q ? ' en todo el historial' : ''}</span><b>${money(spent)} en gastos</b></div>
+    ${rows || empty('No hay movimientos aquí.')}${all.length > ui.limit ? '<button class="btn soft" data-act="more">Ver más</button>' : ''}`;
+}
+
+function gastos() {
+  const used = store.categories;
+  return `${monthPicker()}<label class="search">${icon('search')}<input id="q" type="search" placeholder="Buscar en todo el historial" value="${esc(ui.q)}"></label>
+    <div class="chips"><button class="chip-btn${ui.cat ? '' : ' on'}" data-act="filter" data-id="">Todas</button>
+    ${used.map((c) => `<button class="chip-btn${ui.cat === c.id ? ' on' : ''}" data-act="filter" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
+    <section class="card list" id="tx">${txList()}</section>`;
+}
+
+function presupuesto() {
+  const b = store.budget(ui.month);
+  const t = store.totals(ui.month);
+  const total = Object.values(b).reduce((x, y) => x + y, 0);
+  const cats = store.categories.filter((c) => !c.income)
+    .sort((x, y) => (b[y.id] || 0) - (b[x.id] || 0));
+  const left = total - t.expense;
+  return `${monthPicker()}<section class="card hero"><span>Presupuesto del mes</span><strong class="big">${money(total)}</strong>
+    ${meter(t.expense, total)}<div class="between small"><span>Gastado ${money(t.expense)}</span><span>${left >= 0 ? `Quedan ${money(left)}` : `Te pasaste por ${money(-left)}`}</span></div></section>
+    <section class="card list"><p class="hint">Toca una categoría para cambiar su valor. El cambio aplica desde ${monthName(ui.month).toLowerCase()} en adelante.</p>
+    ${cats.map((c) => {
+    const max = b[c.id] || 0;
+    const v = t.byCat[c.id] || 0;
+    const status = !max ? (v ? 'Sin presupuesto' : 'Sin definir') : v > max ? `Te pasaste por ${money(v - max)}` : `Quedan ${money(max - v)}`;
+    return `<button class="row bud" data-act="budget" data-id="${esc(c.id)}">${badge(c)}<span class="grow"><span class="between"><b>${esc(c.name)}</b><b>${money(v)}</b></span>
+      ${meter(v, max || (v ? 0 : 1))}<span class="between small"><span>${status}</span><span>${max ? `de ${money(max)}` : ''}</span></span></span></button>`;
+  }).join('')}</section>`;
+}
+
+function historial() {
+  const y = ui.year;
+  const prev = String(+y - 1);
+  const t = store.totals(y);
+  const p = store.totals(prev);
+  const months = Array.from({ length: 12 }, (_, i) => monthGroup(`${y}-${String(i + 1).padStart(2, '0')}`));
+  const sel = months.find((g) => g.key === ui.histBar) || months.findLast((g) => g.expense || g.income) || months[0];
+  const withData = months.filter((g) => g.expense).length;
+  const cats = store.categories.filter((c) => !c.income && (t.byCat[c.id] || p.byCat[c.id]))
+    .sort((a, b) => (t.byCat[b.id] || 0) - (t.byCat[a.id] || 0));
+  const ps = parts(t.byCat);
+  return `<div class="segment">${store.years().map((x) => `<button class="${x === y ? 'on' : ''}" data-act="year" data-id="${x}">${x}</button>`).join('')}</div>
+    <div class="grid"><div class="col"><section class="card hero"><span>Gastado en ${y}</span><strong class="big">${money(t.expense)}</strong>
+      <div class="between small"><span>Promedio al mes ${money(withData ? t.expense / withData : 0)}</span><span>${p.expense ? `${prev}: ${money(p.expense)}` : ''}</span></div></section>
+      <section class="card"><div class="between"><h2>Mes a mes</h2>${legend}</div>${bars(months, sel.key)}${barDetail(sel)}
+      <button class="btn soft" data-act="open-month" data-id="${sel.key}">Ver ${monthName(sel.key).toLowerCase()}</button></section></div>
+    <section class="card"><h2>Por categoría</h2>${ps.length ? donut(ps, `<small>${y}</small><b>${compact(t.expense)}</b>`, `Gastos por categoría en ${y}`) : empty('Sin gastos este año.')}
+      <table><thead><tr><th>Categoría</th><th>${prev}</th><th>${y}</th></tr></thead><tbody>
+      ${cats.map((c) => `<tr><td><i class="dot" style="background:${colorOf(c.id)}"></i>${esc(c.name)}</td><td>${money(p.byCat[c.id] || 0)}</td><td><b>${money(t.byCat[c.id] || 0)}</b></td></tr>`).join('')}
+      </tbody></table></section></div>`;
+}
+
+const VIEWS = { inicio, gastos, presupuesto, historial };
+const NAV = [['inicio', 'house', 'Inicio'], ['gastos', 'receipt-text', 'Gastos'], ['presupuesto', 'target', 'Presupuesto'], ['historial', 'history', 'Historial']];
+
+function render() {
+  const nav = NAV.map(([v, i, l]) => `<button class="${ui.view === v ? 'on' : ''}" data-act="go" data-view="${v}"${ui.view === v ? ' aria-current="page"' : ''}>${icon(i)}<span>${l}</span></button>`);
+  nav.splice(2, 0, `<button class="fab" data-act="add" aria-label="Agregar gasto">${icon('plus')}</button>`);
+  app.innerHTML = `<header><div><small>${DEMO ? 'Datos de ejemplo' : 'Mis gastos'}</small><h1>${ui.view === 'inicio' ? monthName(ui.month) : NAV.find((n) => n[0] === ui.view)[2]}</h1></div>
+    <div class="head-btns"><button class="round" id="sync-btn" data-act="sync" aria-label="Sincronizar"></button>
+    <button class="round" data-act="settings" aria-label="Ajustes">${icon('settings')}</button></div></header>
+    <main class="${ui.view}">${VIEWS[ui.view]()}</main><nav>${nav.join('')}</nav>`;
+  if ($('#preview')) $('#preview').innerHTML = previewHtml();
+  paintSync();
+}
+
+let toastTimer;
+function toast(text, undo) {
+  const el = $('#toast');
+  el.innerHTML = `<span>${esc(text)}</span>${undo ? '<button>Deshacer</button>' : ''}`;
+  // Un <dialog> modal tapa todo lo que está fuera de él.
+  (sheet.open ? sheet : document.body).append(el);
+  el.className = 'show';
+  if (undo) $('button', el).onclick = () => { undo(); el.className = ''; };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, undo ? 6000 : 3500);
+}
+
+// ---------- hojas ----------
+function openSheet(title, body) {
+  sheet.innerHTML = `<div class="between"><h2>${esc(title)}</h2><button class="round" data-act="close" aria-label="Cerrar">${icon('x')}</button></div>${body}`;
+  if (!sheet.open) sheet.showModal();
+}
+
+function editTx(id) {
+  const t = store.data.tx[id];
+  if (!t || t.d) return;
+  openSheet('Editar movimiento', `<form data-form="tx" data-id="${esc(id)}">
+    <label>Valor<input name="amount" inputmode="numeric" data-money value="${t.amount.toLocaleString('es-CO')}" required></label>
+    <label>Descripción<input name="desc" value="${esc(t.desc)}" maxlength="120" required></label>
+    <label>Categoría<select name="cat">${options(store.category(t.cat).id)}</select></label>
+    <label>Fecha<input name="date" type="date" value="${t.date}" required></label>
+    <div class="actions"><button type="button" class="btn danger" data-act="delete-tx" data-id="${esc(id)}">${icon('trash-2')}Borrar</button><button class="btn">Guardar</button></div></form>`);
+}
+
+function editBudget(id) {
+  const v = store.budget(ui.month)[id] || 0;
+  openSheet(store.category(id).name, `<form data-form="budget" data-id="${esc(id)}">
+    <label>Presupuesto al mes<input name="v" inputmode="numeric" data-money value="${v ? v.toLocaleString('es-CO') : ''}" placeholder="0"></label>
+    <p class="hint">Aplica desde ${monthName(ui.month).toLowerCase()} en adelante. Déjalo en 0 para quitarlo.</p>
+    <div class="actions"><button class="btn">Guardar</button></div></form>`);
+}
+
+function settings() {
+  const cfg = sync.loadConfig();
+  openSheet('Ajustes', `<section><h3>Sincronizar celular y PC</h3>
+    ${cfg ? `<p class="hint">Conectado a <b>${esc(cfg.repo)}</b>. ${syncState.error ? esc(syncState.error) : 'Se sincroniza solo.'}</p>
+      <button class="btn soft" data-act="disconnect">Desconectar este dispositivo</button>`
+    : `<p class="hint">Tus datos se guardan en un repositorio privado tuyo de GitHub.</p><form data-form="sync">
+      <label>Repositorio privado<input name="repo" placeholder="usuario/mis-gastos-datos" autocapitalize="off" autocorrect="off" required></label>
+      <label>Llave de GitHub<input name="token" type="password" placeholder="github_pat_…" autocomplete="off" required></label>
+      <button class="btn">Conectar</button></form>`}</section>
+    <section><h3>Categorías</h3><div class="chips wrap">${store.categories.map((c) => `<button class="chip-btn" data-act="edit-cat" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
+      <button class="chip-btn on" data-act="edit-cat" data-id="">Nueva</button></div></section>
+    <section><h3>Respaldo</h3><div class="actions"><button class="btn soft" data-act="export">${icon('download')}Descargar</button>
+      <label class="btn soft">${icon('upload')}Cargar<input id="import" type="file" accept="application/json,.json" hidden></label></div></section>`);
+}
+
+function editCat(id) {
+  const c = id ? store.category(id) : { name: '', icon: 'tag', words: '' };
+  const fixed = [FALLBACK, INCOME].includes(id);
+  openSheet(id ? 'Editar categoría' : 'Nueva categoría', `<form data-form="cat" data-id="${esc(id)}">
+    <label>Nombre<input name="name" value="${esc(c.name)}" maxlength="30" required></label>
+    <label>Palabras que la identifican<textarea name="words" rows="3" placeholder="mamá papá sobrino">${esc(c.words || '')}</textarea></label>
+    <fieldset><legend>Ícono</legend><div class="icons">${CATEGORY_ICONS.map((n) => `<label><input type="radio" name="icon" value="${n}"${n === c.icon ? ' checked' : ''}>${icon(n)}</label>`).join('')}</div></fieldset>
+    <div class="actions">${id && !fixed ? `<button type="button" class="btn danger" data-act="delete-cat" data-id="${esc(id)}">Borrar</button>` : ''}<button class="btn">Guardar</button></div></form>`);
+}
+
+// ---------- sincronización ----------
+const syncState = { busy: false, pending: false, error: '', timer: 0 };
+function paintSync() {
+  const b = $('#sync-btn');
+  if (!b) return;
+  const cfg = !DEMO && sync.loadConfig();
+  b.innerHTML = icon(!cfg || syncState.error ? 'cloud-off' : syncState.busy ? 'refresh-cw' : 'cloud');
+  b.classList.toggle('spin', syncState.busy);
+  b.classList.toggle('bad', !!syncState.error);
+}
+async function runSync(loud = false) {
+  const cfg = !DEMO && sync.loadConfig();
+  if (!cfg) return;
+  if (syncState.busy) { syncState.pending = true; return; }
+  syncState.busy = true;
+  syncState.pending = false;
+  paintSync();
+  try {
+    await sync.syncNow(cfg, store);
+    syncState.error = '';
+    if (loud) toast('Todo sincronizado');
+  } catch (e) {
+    syncState.error = navigator.onLine && !(e instanceof TypeError) ? e.message : 'Sin conexión. Se guardó en este dispositivo.';
+    if (loud) toast(syncState.error);
+  }
+  syncState.busy = false;
+  paintSync();
+  if (syncState.pending) queueSync();
+}
+function queueSync() {
+  clearTimeout(syncState.timer);
+  syncState.timer = setTimeout(runSync, 1500);
+}
+
+store.listeners.add(() => {
+  // No redibujar mientras alguien escribe: se perdería el foco.
+  const typing = ['quick', 'q'].includes(document.activeElement?.id);
+  if (!typing) render();
+  if (syncState.busy) syncState.pending = true; else queueSync();
+});
+
+// ---------- acciones ----------
+function saveQuick() {
+  const items = parsed();
+  if (!items.length) { toast('Escribe qué fue y cuánto. Ejemplo: almuerzo 25.000'); return; }
+  $('#quick')?.blur();
+  const ids = items.map((t) => {
+    if (t.cat !== t.guess) learn(t.desc, t.cat);
+    return store.saveTx(t);
+  });
+  draft = { text: '', picks: {} };
+  ui.month = items[0].date.slice(0, 7);
+  render();
+  toast(items.length === 1 ? `Guardado en ${store.category(items[0].cat).name}` : `${items.length} movimientos guardados`,
+    () => ids.forEach((id) => store.remove('tx', id)));
+}
+const learn = (desc, cat) => lessons(desc, store.categories).forEach((k) => store.put('learned', k, { cat }));
+
+const go = (view) => { ui.view = view; ui.limit = 60; render(); scrollTo(0, 0); };
+
+const actions = {
+  go: (d) => { if (d.view === 'gastos') { ui.cat = ''; ui.q = ''; } go(d.view); },
+  add: () => { if (ui.view !== 'inicio') go('inicio'); scrollTo(0, 0); $('#quick').focus(); },
+  'save-quick': saveQuick,
+  month: (d) => { ui.month = shiftMonth(ui.month, +d.n); ui.limit = 60; render(); },
+  year: (d) => { ui.year = d.id; ui.histBar = null; render(); },
+  bar: (d) => { if (ui.view === 'historial') ui.histBar = d.id; else ui.bar = d.id; render(); },
+  'open-month': (d) => { ui.month = d.id; ui.cat = ''; ui.q = ''; go('gastos'); },
+  arc: (d) => { if (ui.view === 'inicio' && d.id) actions.cat(d); },
+  cat: (d) => { ui.cat = d.id; ui.q = ''; go('gastos'); },
+  filter: (d, el) => {
+    ui.cat = d.id; ui.limit = 60; $('#tx').innerHTML = txList();
+    el.parentElement.querySelectorAll('.chip-btn').forEach((b) => b.classList.toggle('on', b === el));
+  },
+  more: () => { ui.limit += 100; $('#tx').innerHTML = txList(); },
+  edit: (d) => editTx(d.id),
+  budget: (d) => editBudget(d.id),
+  settings,
+  close: () => sheet.close(),
+  sync: () => { if (!DEMO && sync.loadConfig()) runSync(true); else settings(); },
+  disconnect: () => { sync.saveConfig(null); syncState.error = ''; paintSync(); settings(); },
+  'edit-cat': (d) => editCat(d.id),
+  'delete-tx': (d) => {
+    const old = store.data.tx[d.id];
+    sheet.close();
+    store.remove('tx', d.id);
+    toast('Movimiento borrado', () => store.put('tx', d.id, old));
+  },
+  'delete-cat': (d) => {
+    const old = store.data.cats[d.id];
+    sheet.close();
+    store.remove('cats', d.id);
+    toast('Categoría borrada. Sus gastos pasan a Otros.', () => store.put('cats', d.id, old));
+  },
+  export: () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(store.data)], { type: 'application/json' }));
+    a.download = `mis-gastos-${today()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+};
+
+const forms = {
+  tx: (f, id) => {
+    const amount = digits(f.amount);
+    if (!amount) return toast('Escribe un valor mayor que cero');
+    const old = store.data.tx[id];
+    sheet.close();
+    if (f.cat !== old.cat) learn(f.desc, f.cat);
+    store.saveTx({ id, amount, desc: f.desc.trim(), cat: f.cat, date: f.date });
+    return toast('Guardado');
+  },
+  budget: (f, id) => { sheet.close(); store.setBudget(ui.month, id, digits(f.v)); },
+  cat: (f, id) => {
+    const words = norm(f.words).split(/[^a-z0-9ñ]+/).filter(Boolean).join(' ');
+    const old = id ? store.data.cats[id] : { order: Math.max(...store.categories.map((c) => c.order)) + 1 };
+    sheet.close();
+    store.put('cats', id || crypto.randomUUID(), { ...old, name: f.name.trim(), icon: f.icon || 'tag', words });
+  },
+  sync: async (f) => {
+    const cfg = { repo: f.repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, ''), token: f.token.trim() };
+    try {
+      if (DEMO) throw new Error('En modo de ejemplo no se sincroniza.');
+      await sync.checkRepo(cfg);
+      sync.saveConfig(cfg);
+      sheet.close();
+      await runSync(true);
+      render();
+    } catch (e) { toast(e.message); }
+  },
+};
+
+document.addEventListener('click', (e) => {
+  if (e.target === sheet) { sheet.close(); return; }
+  const el = e.target.closest('[data-act]');
+  if (el) actions[el.dataset.act](el.dataset, el);
+});
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  forms[e.target.dataset.form](Object.fromEntries(new FormData(e.target)), e.target.dataset.id);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'quick' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveQuick(); }
+  if (e.target.matches?.('.bar') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); actions.bar(e.target.dataset); }
+});
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.id === 'quick') {
+    draft.text = el.value;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+    $('#preview').innerHTML = previewHtml();
+  } else if (el.id === 'q') {
+    ui.q = el.value; ui.limit = 60;
+    $('#tx').innerHTML = txList();
+  } else if ('money' in el.dataset) {
+    el.value = digits(el.value) ? digits(el.value).toLocaleString('es-CO') : '';
+  }
+});
+document.addEventListener('change', async (e) => {
+  if (e.target.dataset.pick) {
+    draft.picks[norm(parsed()[+e.target.dataset.pick].desc)] = e.target.value;
+    $('#preview').innerHTML = previewHtml();
+  } else if (e.target.id === 'import') {
+    try {
+      const changed = store.absorb(JSON.parse(await e.target.files[0].text()));
+      sheet.close();
+      toast(changed ? 'Respaldo cargado' : 'Ya tenías estos datos');
+    } catch (err) { toast(err instanceof SyntaxError ? 'Ese archivo no es un respaldo de esta app.' : err.message); }
+  }
+});
+document.addEventListener('pointerover', (e) => {
+  const bar = e.pointerType === 'mouse' && e.target.closest('.bar');
+  if (bar) bar.closest('section').querySelector('.bar-detail').outerHTML = barDetail(monthGroup(bar.dataset.id));
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) runSync(); });
+addEventListener('online', () => runSync());
+
+render();
+runSync();
+if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
