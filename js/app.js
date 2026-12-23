@@ -6,7 +6,7 @@ import { donut, bars, money, compact, COLORS, REST } from './charts.js';
 import { demoData } from './demo.js';
 import * as sync from './sync.js';
 
-const VERSION = 4;
+const VERSION = 5;
 const DEMO = new URLSearchParams(location.search).has('demo');
 const store = DEMO ? new Store({ data: demoData() }) : new Store({ storage: localStorage });
 const $ = (s, root = document) => root.querySelector(s);
@@ -67,7 +67,7 @@ const monthGroup = (key) => {
   return { key, label: monthName(key), short: MONTHS[+key.slice(5) - 1].slice(0, 3), income: t.income, expense: t.expense };
 };
 const legend = `<div class="legend"><span><i style="background:#00a894"></i>Ingresos</span><span><i style="background:#7457e8"></i>Gastos</span></div>`;
-const barDetail = (g) => `<div class="bar-detail"><b>${g.label}</b><span>Ingresos <b>${money(g.income)}</b></span><span>Gastos <b>${money(g.expense)}</b></span></div>`;
+const barDetail = (g) => `<div class="bar-detail"><b>${g.label}</b><span>Ingresos <b>${money(g.income)}</b></span><span>Gastos <b>${money(g.expense)}</b></span>${g.income ? `<span>${g.income >= g.expense ? 'Te quedó' : 'Faltó'} <b>${money(Math.abs(g.income - g.expense))}</b></span>` : ''}</div>`;
 
 // ---------- pantallas ----------
 function quickBox() {
@@ -103,6 +103,24 @@ function parsed() {
     });
 }
 
+/** La misma plata medida contra lo que entró en el mes, aparte del presupuesto. */
+function incomeCard(t, budget) {
+  if (!t.income) {
+    return `<section class="card income"><span>Según tus ingresos</span><p class="hint">Anota lo que te ingresó en ${monthName(ui.month).toLowerCase()} para ver si te alcanza.</p>
+      <button class="btn soft" data-act="add-income">Anotar ingreso</button></section>`;
+  }
+  const left = t.balance;
+  const over = budget > 0 && t.expense > budget;
+  let note = '';
+  if (left < 0) note = over ? 'Te pasaste del presupuesto y también de lo que te ingresó.' : 'Vas dentro del presupuesto, pero gastaste más de lo que te ingresó.';
+  else if (over) note = 'Te pasaste del presupuesto, pero tus ingresos lo cubren.';
+  else if (budget) note = 'Vas bien con tu presupuesto y con tus ingresos.';
+  return `<section class="card income"><span>${left >= 0 ? 'Te queda de tus ingresos' : 'Gastaste más de lo que ingresó'}</span>
+    <strong class="big">${money(Math.abs(left))}</strong>${meter(t.expense, t.income)}
+    <div class="between small"><span>Gastado ${money(t.expense)}</span><span>${pct(t.expense, t.income)}% de ${money(t.income)}</span></div>
+    ${note ? `<p class="note ${left < 0 ? 'bad' : 'ok'}">${icon(left < 0 ? 'x' : 'check')}${note}</p>` : ''}</section>`;
+}
+
 function inicio() {
   const m = ui.month;
   const t = store.totals(m);
@@ -121,6 +139,7 @@ function inicio() {
       <strong class="big">${money(budget ? Math.abs(left) : t.expense)}</strong>
       ${budget ? `${meter(t.expense, budget)}<div class="between small"><span>Gastado ${money(t.expense)}</span><span>${pct(t.expense, budget)}% de ${money(budget)}</span></div>`
     : '<button class="link" data-act="go" data-view="presupuesto">Crear mi presupuesto</button>'}</section>
+    ${incomeCard(t, budget)}
     <div class="tiles"><button class="card tile out" data-act="kind-list" data-id="out"><span class="chip">${icon('arrow-up-right')}</span><span>Gastos<b>${money(t.expense)}</b></span></button>
       <button class="card tile inc" data-act="kind-list" data-id="in"><span class="chip">${icon('arrow-down-left')}</span><span>Ingresos<b>${money(t.income)}</b></span></button></div>
     ${due.length ? `<button class="card tile due" data-act="kind-list" data-id="card"><span class="chip">${icon('credit-card')}</span><span class="grow">Tarjeta por pagar<b>${money(sumOf(due))}</b></span><small>${due.length} ${due.length === 1 ? 'compra' : 'compras'}</small>${icon('chevron-right')}</button>` : ''}
@@ -185,7 +204,7 @@ function presupuesto() {
     .sort((x, y) => (b[y.id] || 0) - (b[x.id] || 0));
   const left = total - t.expense;
   return `${monthPicker()}<section class="card hero"><span>Presupuesto del mes</span><strong class="big">${money(total)}</strong>
-    ${meter(t.expense, total)}<div class="between small"><span>Gastado ${money(t.expense)}</span><span>${left >= 0 ? `Quedan ${money(left)}` : `Te pasaste por ${money(-left)}`}</span></div></section>
+    ${meter(t.expense, total)}<div class="between small"><span>Gastado ${money(t.expense)}</span><span>${left >= 0 ? `Quedan ${money(left)}` : `Te pasaste por ${money(-left)}`}</span></div></section>${incomeCard(t, total)}
     <section class="card list"><p class="hint">Toca una categoría para cambiar su valor. El cambio aplica desde ${monthName(ui.month).toLowerCase()} en adelante.</p>
     ${cats.map((c) => {
     const max = b[c.id] || 0;
@@ -366,6 +385,15 @@ const actions = {
   add: () => { if (ui.view !== 'inicio') go('inicio'); scrollTo(0, 0); $('#quick').focus(); },
   'save-quick': saveQuick,
   kind: (d) => { draft.income = !!d.id; draft.picks = {}; render(); $('#quick').focus(); },
+  'add-income': () => {
+    draft.income = true;
+    draft.picks = {};
+    // En un mes pasado se propone su último día en vez de la fecha de hoy.
+    if (ui.month < today().slice(0, 7)) draft.date = iso(new Date(+ui.month.slice(0, 4), +ui.month.slice(5), 0));
+    actions.add();
+    render();
+    $('#quick').focus();
+  },
   'kind-list': (d) => { ui.kind = d.id; ui.cat = ''; if (ui.view !== 'gastos') ui.q = ''; go('gastos'); },
   month: (d) => { ui.month = shiftMonth(ui.month, +d.n); ui.limit = 60; render(); },
   year: (d) => { ui.year = d.id; ui.histBar = null; render(); },

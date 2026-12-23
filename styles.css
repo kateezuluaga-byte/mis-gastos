@@ -179,3 +179,14 @@ legend { font-size: 13px; font-weight: 700; color: var(--soft); margin-bottom: 6
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .card-row .tag { display: none; }
+.income { background: linear-gradient(140deg, #c3f1e6e0, #b5e6f3e0); font-weight: 600; }
+.income .small { color: #2f4a55; }
+.income .hint { margin: 6px 0 12px; }
+.income .btn { width: 100%; background: #ffffffc7; }
+.income .meter { background: #ffffffa6; }
+.income .meter i { background: #00806f; }
+.income .meter.near i { background: #a85600; }
+.income .meter.over i { background: #b92525; }
+.note { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 9px 12px; border-radius: 14px; background: #ffffff99; font-size: 13px; }
+.note.ok .i { color: #00705f; }
+.note.bad .i { color: #b92525; }
