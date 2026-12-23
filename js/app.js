@@ -6,6 +6,7 @@ import { donut, bars, money, compact, COLORS, REST } from './charts.js';
 import { demoData } from './demo.js';
 import * as sync from './sync.js';
 
+const VERSION = 4;
 const DEMO = new URLSearchParams(location.search).has('demo');
 const store = DEMO ? new Store({ data: demoData() }) : new Store({ storage: localStorage });
 const $ = (s, root = document) => root.querySelector(s);
@@ -227,7 +228,7 @@ const NAV = [['inicio', 'house', 'Inicio'], ['gastos', 'receipt-text', 'Movimien
 function render() {
   const nav = NAV.map(([v, i, l]) => `<button class="${ui.view === v ? 'on' : ''}" data-act="go" data-view="${v}"${ui.view === v ? ' aria-current="page"' : ''}>${icon(i)}<span>${l}</span></button>`);
   nav.splice(2, 0, `<button class="fab" data-act="add" aria-label="Agregar gasto">${icon('plus')}</button>`);
-  app.innerHTML = `<header><div><small>${DEMO ? 'Datos de ejemplo' : 'Mis gastos'}</small><h1>${ui.view === 'inicio' ? monthName(ui.month) : NAV.find((n) => n[0] === ui.view)[2]}</h1></div>
+  app.innerHTML = `<header><div class="brand"><img src="icons/icon-192.png" alt="" width="46" height="46"><div><small>${DEMO ? 'Datos de ejemplo' : 'Mis gastos'}</small><h1>${ui.view === 'inicio' ? monthName(ui.month) : NAV.find((n) => n[0] === ui.view)[2]}</h1></div></div>
     <div class="head-btns"><button class="round" id="sync-btn" data-act="sync" aria-label="Sincronizar"></button>
     <button class="round" data-act="settings" aria-label="Ajustes">${icon('settings')}</button></div></header>
     <main class="${ui.view}">${VIEWS[ui.view]()}</main><nav>${nav.join('')}</nav>`;
@@ -286,7 +287,7 @@ function settings() {
     <section><h3>Categorías</h3><div class="chips wrap">${store.categories.map((c) => `<button class="chip-btn" data-act="edit-cat" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
       <button class="chip-btn on" data-act="edit-cat" data-id="">Nueva</button></div></section>
     <section><h3>Respaldo</h3><div class="actions"><button class="btn soft" data-act="export">${icon('download')}Descargar</button>
-      <label class="btn soft">${icon('upload')}Cargar<input id="import" type="file" accept="application/json,.json" hidden></label></div></section>`);
+      <label class="btn soft">${icon('upload')}Cargar<input id="import" type="file" accept="application/json,.json" hidden></label></div></section><p class="hint">Versión ${VERSION}</p>`);
 }
 
 function editCat(id) {

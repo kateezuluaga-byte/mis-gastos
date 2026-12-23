@@ -27,6 +27,8 @@ small, .small { font-size: 13px; color: var(--soft); }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .grow { flex: 1; min-width: 0; }
 header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand img { border-radius: 14px; box-shadow: 0 6px 16px #2a0a5a40; flex: none; }
 .head-btns { display: flex; gap: 8px; }
 .round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: #ffffffc7; border: 1px solid var(--edge); box-shadow: 0 4px 14px #6a55b01f; flex: none; }
 .round.bad { color: #c02d2d; }
