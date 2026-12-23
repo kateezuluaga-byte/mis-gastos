@@ -44,6 +44,10 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 .switch .on { background: var(--violet); color: #fff; }
 .quick .when { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin-bottom: 10px; }
 .when input { margin-left: auto; border: 0; background: #ffffffd9; border-radius: 14px; padding: 9px 12px; font-size: 16px; font-weight: 600; min-height: 44px; }
+.toggle { appearance: none; -webkit-appearance: none; position: relative; width: 52px; height: 32px; padding: 0 !important; min-height: 32px !important; border-radius: 99px !important; background: #221d3a40 !important; cursor: pointer; transition: background .15s; }
+.toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px #0003; transition: transform .15s; }
+.toggle:checked { background: var(--violet) !important; }
+.toggle:checked::after { transform: translateX(20px); }
 .send, .fab { background: linear-gradient(145deg, #8b6cf5, #5b3bd6); color: #fff; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 6px 16px #6a4be066, inset 0 1px 1px #ffffff80; flex: none; }
 .send { width: 44px; height: 44px; }
 .hint { color: #4d4768; font-size: 13px; margin: 0; }
@@ -64,6 +68,16 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 .tile.out { background: #f8d2cbd9; }
 .tile.inc { background: #d9cdfdd9; }
 
+.tile.due { width: 100%; margin-top: 0; background: #ffe9b8d9; }
+.tag { font-weight: 700; }
+.tag.due { color: #8a4b00; }
+.tag.paid { color: #00705f; }
+.card-row { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
+.card-row:last-child { border: 0; }
+.card-row .row { border: 0; }
+.check { color: #a49fb8; }
+.check.done { background: #00806f; color: #fff; }
+.btn.dark { width: 100%; margin-top: 12px; background: var(--ink); box-shadow: none; }
 .meter { height: 8px; border-radius: 8px; background: #6a4be026; overflow: hidden; margin: 6px 0; }
 .meter i { display: block; height: 100%; border-radius: 8px; background: var(--violet); }
 .meter.near i { background: #c96a00; }
@@ -162,3 +176,4 @@ legend { font-size: 13px; font-weight: 700; color: var(--soft); margin-bottom: 6
   #toast { bottom: 28px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.card-row .tag { display: none; }

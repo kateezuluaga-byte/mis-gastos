@@ -1,5 +1,5 @@
 // Red primero (para recibir siempre la última versión) y copia local sin conexión.
-const CACHE = 'mis-gastos-v2';
+const CACHE = 'mis-gastos-v3';
 const FILES = ['./', 'styles.css', 'manifest.webmanifest', 'fonts/manrope.woff2', 'icons/icon.svg', 'icons/icon-192.png',
   ...['app', 'categories', 'charts', 'demo', 'icons', 'parser', 'store', 'sync'].map((f) => `js/${f}.js`)];
 

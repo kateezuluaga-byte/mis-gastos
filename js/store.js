@@ -64,6 +64,12 @@ export class Store {
     this.commit();
   }
 
+  putMany(table, entries) {
+    const now = Date.now();
+    for (const [id, rec] of entries) this.data[table][id] = { ...rec, u: Math.max(now, (this.data[table][id]?.u || 0) + 1) };
+    this.commit();
+  }
+
   remove(table, id) {
     const income = table === 'cats' && this.data.cats[id]?.income;
     this.put(table, id, { d: 1, ...(income && { income }) });
@@ -80,7 +86,7 @@ export class Store {
 
   saveTx(tx) {
     const id = tx.id || crypto.randomUUID();
-    this.put('tx', id, { date: tx.date, amount: tx.amount, desc: tx.desc, cat: tx.cat });
+    this.put('tx', id, { date: tx.date, amount: tx.amount, desc: tx.desc, cat: tx.cat, ...(tx.card && { card: tx.card }) });
     return id;
   }
 
@@ -105,6 +111,13 @@ export class Store {
       .filter(([, t]) => !t.d && t.date.startsWith(prefix))
       .map(([id, t]) => ({ id, ...t }))
       .sort((a, b) => b.date.localeCompare(a.date) || b.u - a.u);
+  }
+
+  /** Compras con tarjeta de crédito. state: 'due' (por pagar) o 'paid' (pagada). */
+  cardList(state) { return this.list().filter((t) => t.card === state && !this.isIncome(t)); }
+
+  setCard(ids, state) {
+    this.putMany('tx', ids.map((id) => [id, { ...this.data.tx[id], card: state }]));
   }
 
   totals(prefix) {

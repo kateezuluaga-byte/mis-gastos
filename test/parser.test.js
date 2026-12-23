@@ -39,6 +39,14 @@ test('modo ingreso y fecha elegida', () => {
   assert.equal(inc('salario 4.500.000 ayer').date, '2026-12-21');
 });
 
+test('tarjeta de crédito', () => {
+  for (const t of ['almuerzo 25.000 con tarjeta', 'almuerzo con tarjeta de crédito 25.000', 'almuerzo 25.000 con la tc', 'almuerzo 25.000 a crédito']) {
+    const r = one(t);
+    assert.deepEqual([r.desc, r.amount, r.card], ['Almuerzo', 25000, true], t);
+  }
+  for (const t of ['almuerzo 25.000', 'cuota manejo tarjeta 15.000', 'almuerzo 25.000 con tarjeta débito', 'me pagaron 50.000 con tarjeta']) assert.equal(one(t).card, false, t);
+});
+
 test('varios gastos en una frase', () => {
   const r = p('almuerzo 25.000, uber 12 mil y café 6.000');
   assert.deepEqual(r.map((x) => [x.desc, x.amount, x.cat]), [['Almuerzo', 25000, 'salidas'], ['Uber', 12000, 'transporte'], ['Café', 6000, 'salidas']]);

@@ -28,7 +28,7 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const digits = (s) => +String(s).replace(/\D/g, '') || 0;
 
 const ui = { view: 'inicio', month: today().slice(0, 7), year: today().slice(0, 4), q: '', cat: '', kind: '', bar: null, histBar: null, limit: 60 };
-const newDraft = () => ({ text: '', picks: {}, income: false, date: '' });
+const newDraft = () => ({ text: '', picks: {}, income: false, card: false, date: '' });
 let draft = newDraft();
 
 // ---------- piezas ----------
@@ -41,7 +41,7 @@ const badge = (cat) => `<span class="badge" style="--c:${cat.income ? '#00a894' 
 const txRow = (t, withDay = true) => {
   const c = store.category(t.cat);
   return `<button class="row" data-act="edit" data-id="${esc(t.id)}">${badge(c)}
-    <span class="grow"><b>${esc(t.desc)}</b><small>${esc(c.name)}${withDay ? ` · ${dayName(t.date)}` : ''}</small></span>
+    <span class="grow"><b>${esc(t.desc)}</b><small>${esc(c.name)}${withDay ? ` · ${dayName(t.date)}` : ''}${t.card && !c.income ? `<span class="tag ${t.card}"> · ${t.card === 'due' ? 'Por pagar' : 'Tarjeta pagada'}</span>` : ''}</small></span>
     <span class="amount${c.income ? ' in' : ''}">${c.income ? '+' : ''}${money(t.amount)}</span></button>`;
 };
 const empty = (text) => `<p class="empty">${text}</p>`;
@@ -75,6 +75,7 @@ function quickBox() {
     <div class="quick-line"><textarea id="quick" rows="1" placeholder="${draft.income ? 'salario 4.500.000' : 'almuerzo 25.000'}" autocomplete="off" enterkeyhint="done">${esc(draft.text)}</textarea>
     <button class="send" data-act="save-quick" aria-label="Guardar">${icon('plus')}</button></div>
     <label class="when">${icon('calendar')}<span>Fecha</span><input type="date" id="quick-date" value="${draft.date || today()}" max="${today()}"></label>
+    ${draft.income ? '' : `<label class="when">${icon('credit-card')}<span>Con tarjeta de crédito</span><input type="checkbox" class="toggle" id="quick-card"${draft.card ? ' checked' : ''}></label>`}
     <div id="preview"></div></section>`;
 }
 
@@ -84,7 +85,7 @@ function previewHtml() {
   if (!items.length) return '<small class="hint">Falta el valor. Ejemplo: «almuerzo 25.000»</small>';
   return items.map((t, i) => {
     const c = store.category(t.cat);
-    return `<div class="pre">${badge(c)}<span class="grow"><b>${esc(t.desc)}</b><small>${dayName(t.date)}</small></span>
+    return `<div class="pre">${badge(c)}<span class="grow"><b>${esc(t.desc)}</b><small>${dayName(t.date)}${t.card ? ' · Tarjeta' : ''}</small></span>
       <span class="pre-end"><b>${c.income ? '+' : ''}${money(t.amount)}</b>
       <select data-pick="${i}" aria-label="Categoría de ${esc(t.desc)}">${options(t.cat)}</select></span></div>`;
   }).join('');
@@ -94,7 +95,11 @@ const options = (sel) => [['Gastos', false], ['Ingresos', true]].map(([label, in
 
 function parsed() {
   return parseEntry(draft.text, { categories: store.categories, learned: store.learned, income: draft.income, date: draft.date || today() })
-    .map((t) => ({ ...t, cat: draft.picks[norm(t.desc)] || t.cat, guess: t.cat }));
+    .map((t) => {
+      const cat = draft.picks[norm(t.desc)] || t.cat;
+      const card = (draft.card || t.card) && !store.category(cat).income ? 'due' : '';
+      return { ...t, cat, card, guess: t.cat };
+    });
 }
 
 function inicio() {
@@ -107,6 +112,7 @@ function inicio() {
   const ps = parts(t.byCat);
   const recent = store.list(m).slice(0, 5);
   const top = Object.entries(t.byCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const due = store.cardList('due');
   return `<div class="grid">
     <div class="col">${quickBox()}
     <section class="card hero"><div class="between"><span>${budget ? (left >= 0 ? 'Te queda del presupuesto' : 'Te pasaste del presupuesto') : 'Gastado este mes'}</span>
@@ -116,6 +122,7 @@ function inicio() {
     : '<button class="link" data-act="go" data-view="presupuesto">Crear mi presupuesto</button>'}</section>
     <div class="tiles"><button class="card tile out" data-act="kind-list" data-id="out"><span class="chip">${icon('arrow-up-right')}</span><span>Gastos<b>${money(t.expense)}</b></span></button>
       <button class="card tile inc" data-act="kind-list" data-id="in"><span class="chip">${icon('arrow-down-left')}</span><span>Ingresos<b>${money(t.income)}</b></span></button></div>
+    ${due.length ? `<button class="card tile due" data-act="kind-list" data-id="card"><span class="chip">${icon('credit-card')}</span><span class="grow">Tarjeta por pagar<b>${money(sumOf(due))}</b></span><small>${due.length} ${due.length === 1 ? 'compra' : 'compras'}</small>${icon('chevron-right')}</button>` : ''}
     </div>
     <section class="card"><div class="between"><h2>En qué se va</h2><button class="link" data-act="go" data-view="gastos">Ver todo</button></div>
       ${ps.length ? donut(ps, `<small>Gastos</small><b>${compact(t.expense)}</b>`, 'Gastos por categoría') : empty('Aún no hay gastos este mes.')}
@@ -124,6 +131,21 @@ function inicio() {
     <section class="card"><div class="between"><h2>Recientes</h2><button class="link" data-act="go" data-view="gastos">Ver todo</button></div>
       <div class="list">${recent.map((x) => txRow(x)).join('') || empty('Escribe tu primer gasto arriba.')}</div></section>
   </div>`;
+}
+
+const sumOf = (list) => list.reduce((s, t) => s + t.amount, 0);
+
+function cardView() {
+  const due = store.cardList('due');
+  const paid = store.cardList('paid');
+  const rows = (list, next, label, name) => list.map((t) => `<div class="card-row">${txRow(t)}<button class="round check${next === 'due' ? ' done' : ''}" data-act="card" data-id="${esc(t.id)}" data-to="${next}" aria-label="${label}: ${esc(t.desc)}">${icon(name)}</button></div>`).join('');
+  return `<section class="card hero"><span>Tarjeta por pagar</span><strong class="big">${money(sumOf(due))}</strong>
+    <div class="between small"><span>${due.length} ${due.length === 1 ? 'compra' : 'compras'}</span></div>
+    ${due.length ? '<button class="btn dark" data-act="card-all">Marcar todas como pagadas</button>' : ''}</section>
+    <section class="card list"><h2>Por pagar</h2>${due.length ? '<p class="hint">Toca el chulito cuando pagues una compra.</p>' : ''}
+    ${rows(due, 'paid', 'Marcar como pagada', 'check') || empty('No tienes compras por pagar.')}</section>
+    ${paid.length ? `<section class="card list"><h2>Pagadas</h2>${rows(paid.slice(0, ui.limit), 'due', 'Volver a por pagar', 'check')}
+      ${paid.length > ui.limit ? '<button class="btn soft" data-act="more">Ver más</button>' : ''}</section>` : ''}`;
 }
 
 function txList() {
@@ -145,8 +167,10 @@ function txList() {
 
 function gastos() {
   const used = store.categories.filter((c) => !ui.kind || !!c.income === (ui.kind === 'in'));
-  const kinds = [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos']];
-  return `${monthPicker()}<div class="segment">${kinds.map(([k, l]) => `<button class="${ui.kind === k ? 'on' : ''}" data-act="kind-list" data-id="${k}">${l}</button>`).join('')}</div><label class="search">${icon('search')}<input id="q" type="search" placeholder="Buscar en todo el historial" value="${esc(ui.q)}"></label>
+  const kinds = [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['card', 'Tarjeta']];
+  const segment = `<div class="segment">${kinds.map(([k, l]) => `<button class="${ui.kind === k ? 'on' : ''}" data-act="kind-list" data-id="${k}">${l}</button>`).join('')}</div>`;
+  if (ui.kind === 'card') return segment + cardView();
+  return `${segment}${monthPicker()}<label class="search">${icon('search')}<input id="q" type="search" placeholder="Buscar en todo el historial" value="${esc(ui.q)}"></label>
     <div class="chips"><button class="chip-btn${ui.cat ? '' : ' on'}" data-act="filter" data-id="">Todas</button>
     ${used.map((c) => `<button class="chip-btn${ui.cat === c.id ? ' on' : ''}" data-act="filter" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
     <section class="card list" id="tx">${txList()}</section>`;
@@ -237,6 +261,8 @@ function editTx(id) {
     <label>Descripción<input name="desc" value="${esc(t.desc)}" maxlength="120" required></label>
     <label>Categoría<select name="cat">${options(store.category(t.cat).id)}</select></label>
     <label>Fecha<input name="date" type="date" value="${t.date}" required></label>
+    ${store.isIncome(t) ? '' : `<label>Pago<select name="card">${[['', 'Efectivo, débito o transferencia'], ['due', 'Tarjeta de crédito: por pagar'], ['paid', 'Tarjeta de crédito: pagada']]
+    .map(([v, l]) => `<option value="${v}"${(t.card || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}
     <div class="actions"><button type="button" class="btn danger" data-act="delete-tx" data-id="${esc(id)}">${icon('trash-2')}Borrar</button><button class="btn">Guardar</button></div></form>`);
 }
 
@@ -350,7 +376,16 @@ const actions = {
     ui.cat = d.id; ui.limit = 60; $('#tx').innerHTML = txList();
     el.parentElement.querySelectorAll('.chip-btn').forEach((b) => b.classList.toggle('on', b === el));
   },
-  more: () => { ui.limit += 100; $('#tx').innerHTML = txList(); },
+  more: () => { ui.limit += 100; if (ui.kind === 'card') render(); else $('#tx').innerHTML = txList(); },
+  card: (d) => {
+    store.setCard([d.id], d.to);
+    toast(d.to === 'paid' ? 'Marcada como pagada' : 'Vuelve a estar por pagar', () => store.setCard([d.id], d.to === 'paid' ? 'due' : 'paid'));
+  },
+  'card-all': () => {
+    const ids = store.cardList('due').map((t) => t.id);
+    store.setCard(ids, 'paid');
+    toast(`${ids.length} ${ids.length === 1 ? 'compra pagada' : 'compras pagadas'}`, () => store.setCard(ids, 'due'));
+  },
   edit: (d) => editTx(d.id),
   budget: (d) => editBudget(d.id),
   settings,
@@ -386,7 +421,7 @@ const forms = {
     const old = store.data.tx[id];
     sheet.close();
     if (f.cat !== old.cat) learn(f.desc, f.cat);
-    store.saveTx({ id, amount, desc: f.desc.trim(), cat: f.cat, date: f.date });
+    store.saveTx({ id, amount, desc: f.desc.trim(), cat: f.cat, date: f.date, card: f.card });
     return toast('Guardado');
   },
   budget: (f, id) => { sheet.close(); store.setBudget(ui.month, id, digits(f.v)); },
@@ -429,6 +464,9 @@ document.addEventListener('input', (e) => {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
     $('#preview').innerHTML = previewHtml();
+  } else if (el.id === 'quick-card') {
+    draft.card = el.checked;
+    $('#preview').innerHTML = previewHtml();
   } else if (el.id === 'quick-date') {
     draft.date = el.value;
     $('#preview').innerHTML = previewHtml();
@@ -457,7 +495,7 @@ document.addEventListener('pointerover', (e) => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) return;
   // Si la app quedó abierta de un día para otro, la fecha debe volver a ser la de hoy.
-  if (!draft.text && !draft.date && !sheet.open && ui.view === 'inicio') render();
+  if (!draft.text && !draft.date && !draft.card && !sheet.open && ui.view === 'inicio') render();
   runSync();
 });
 addEventListener('online', () => runSync());

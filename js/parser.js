@@ -115,6 +115,14 @@ export function lessons(desc, categories) {
   return [...new Set([norm(desc), ...words])].filter(Boolean);
 }
 
+// "con tarjeta" es crédito, salvo que diga débito. "Cuota de manejo tarjeta" no cuenta.
+const CARD = /\b(?:con (?:la |mi )?(?:tarjeta|tc)(?: de)?(?: credito)?|a credito)\b(?!\s*(?:de )?debito)/;
+
+function extractCard(text) {
+  const m = CARD.exec(flat(text));
+  return m ? { card: true, rest: `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}` } : { card: false, rest: text };
+}
+
 function clean(s) {
   const t = s.replace(/\s+/g, ' ').trim()
     .replace(/^(?:hoy |ayer )?(?:me )?(?:gast[eé]|pagu[eé]|compr[eé])\s+/i, '')
@@ -141,11 +149,12 @@ function split(text) {
 /** date: fecha para lo que no traiga una escrita. */
 export function parseEntry(text, { categories, learned = {}, now = new Date(), date: chosen = iso(now), income = false }) {
   return split(text).flatMap((piece) => {
-    const { date, rest } = extractDate(piece, now);
+    const { card, rest: plain } = extractCard(piece);
+    const { date, rest } = extractDate(plain, now);
     const found = extractAmount(rest);
     if (!found) return [];
     const cat = classify(found.rest, categories, learned, income);
     const category = categories.find((c) => c.id === cat);
-    return [{ date: date || chosen, amount: found.amount, desc: clean(found.rest) || category?.name || 'Gasto', cat }];
+    return [{ date: date || chosen, amount: found.amount, desc: clean(found.rest) || category?.name || 'Gasto', cat, card: card && !category?.income }];
   });
 }

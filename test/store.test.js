@@ -43,6 +43,17 @@ test('nóminas importadas pasan a Salario; borrar un tipo de ingreso no lo vuelv
   assert.deepEqual(s.totals('2026').incomeByCat, { ingreso: 9 });
 });
 
+test('compras con tarjeta: por pagar y pagadas, sin cambiar el gasto', () => {
+  const s = new Store();
+  const id = s.saveTx({ date: '2026-12-01', amount: 100, desc: 'a', cat: 'ropa', card: 'due' });
+  s.saveTx({ date: '2026-12-01', amount: 30, desc: 'b', cat: 'ropa' });
+  assert.deepEqual(s.cardList('due').map((t) => t.id), [id]);
+  s.setCard([id], 'paid');
+  assert.equal(s.cardList('due').length, 0);
+  assert.equal(s.cardList('paid')[0].amount, 100);
+  assert.equal(s.totals('2026-12').expense, 130);
+});
+
 test('rechaza respaldos ajenos', () => {
   assert.throws(() => new Store().absorb({ hola: 1 }));
   assert.throws(() => new Store().absorb({ version: 1, tx: { x: { amount: 'NaN' } }, cats: {}, budgets: {}, learned: {} }));
